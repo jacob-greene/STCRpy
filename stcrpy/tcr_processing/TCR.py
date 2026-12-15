@@ -33,6 +33,10 @@ class TCR(Entity):
     abTCR and gdTCR are the instantiated subclasses of this class.
     """
 
+    # Docking geometry modes that carry both a pitch angle and a TCR centre of
+    # mass, and can therefore be scored. See score_docking_geometry.
+    SCORABLE_GEOMETRY_MODES = ("com", "cys")
+
     def _add_antigen(self, antigen=None):
         """
         Append associated antigen to TCR antigen field.
@@ -342,25 +346,47 @@ class TCR(Entity):
             return self.geometry.to_df()
         return self.geometry.to_dict()
 
-    def score_docking_geometry(self, **kwargs):
+    def score_docking_geometry(self, mode: str = "com", **kwargs):
         """
         Score docking geometry of TCR to MHC.
         This is a wrapper function for the TCRGeomFiltering class.
         The score is calculated as the negative log of the TCR:pMHC complex geometry feature probabilities based on the distributions fit by maximum likelihood estimation of TCR to Class I MHC strucutres from STCRDab.
         Please see the paper methods for details.
 
+        The docking geometry is calculated in the requested mode before it is
+        scored. If a geometry in a different mode has already been calculated,
+        it is recalculated in the requested mode, so the score always describes
+        the mode the caller asked for.
+
+        Args:
+            mode (str, optional): Mode for calculating the geometry that is scored. Options "com", "cys". Defaults to "com".
+            **kwargs: Passed to DockingGeometryFilter.score_docking_geometry, for example weights.
+
+        Raises:
+            ValueError: Mode is not a scorable geometry mode. The "rudolph" mode defines no pitch angle and no TCR centre of mass, so it cannot be scored.
+
         Returns:
             float: TCR:pMHC complex score as negative log of TCR:pMHC complex geometry feature probabilities
         """
         from ..tcr_geometry.TCRGeomFiltering import DockingGeometryFilter
 
+        if mode not in self.SCORABLE_GEOMETRY_MODES:
+            raise ValueError(
+                f"Docking geometry mode {mode!r} cannot be scored. "
+                f"Scorable modes are {list(self.SCORABLE_GEOMETRY_MODES)}. "
+                "The 'rudolph' mode defines neither a pitch angle nor a TCR "
+                "centre of mass, both of which the score requires."
+            )
+
+        if not hasattr(self, "geometry") or self.geometry.mode != mode:
+            self.calculate_docking_geometry(mode=mode)
+
         geom_filter = DockingGeometryFilter()
-        if not hasattr(self, "geometry"):
-            self.calculate_docking_geometry(mode="com")
         return geom_filter.score_docking_geometry(
-            self.geometry.get_scanning_angle(mode="com"),
-            self.geometry.get_pitch_angle(mode="com"),
+            self.geometry.get_scanning_angle(),
+            self.geometry.get_pitch_angle(),
             self.geometry.tcr_com[-1],  # z component of TCR centre of mass
+            **kwargs,
         )
 
     def profile_peptide_interactions(

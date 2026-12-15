@@ -258,3 +258,99 @@ class TestTCRGeometry(unittest.TestCase):
                 )
                 < 3.0
             )
+
+    # --- TCR.score_docking_geometry ---
+    #
+    # The docking geometry score needs a scanning angle, a pitch angle and the
+    # z component of the TCR centre of mass. The "rudolph" mode computes
+    # neither a pitch angle nor a centre of mass, so only the "com" and "cys"
+    # modes can be scored.
+    #
+    # The structure 5hyj is a class I TCR:pMHC complex. The scoring
+    # distributions were fit to class I complexes, so it is a valid input.
+    #
+    # Note on repeated calls: the centre of mass calculation superposes the
+    # complex onto the reference MHC in place, and the coordinates are float32.
+    # A second geometry build on the same TCR object therefore superposes an
+    # already superposed structure, which shifts the score by about 1e-6. Each
+    # test below that compares two scores exactly re-parses the file.
+
+    SCORE_TEST_FILE = "./test_files/TCRParser_test_files/5hyj.pdb"
+    SCORE_TEST_TCR_ID = "ED"
+
+    def _load_score_test_tcr(self):
+        """Parse the scoring test file and return one unaligned class I TCR."""
+        from stcrpy.tcr_processing import TCRParser
+
+        structure = TCRParser.TCRParser().get_tcr_structure(
+            "5hyj", self.SCORE_TEST_FILE
+        )
+        return {tcr.id: tcr for tcr in structure.get_TCRs()}[self.SCORE_TEST_TCR_ID]
+
+    def _score_from_new_geometry(self, mode):
+        """Score a geometry object built directly in the given mode."""
+        from stcrpy.tcr_geometry.TCRGeomFiltering import DockingGeometryFilter
+
+        geometry = TCRGeom.TCRGeom(self._load_score_test_tcr(), mode=mode)
+        return DockingGeometryFilter().score_docking_geometry(
+            geometry.get_scanning_angle(),
+            geometry.get_pitch_angle(),
+            geometry.tcr_com[-1],
+        )
+
+    def test_score_docking_geometry_matches_direct_construction(self):
+        """Each mode scores the geometry of that mode, and no other."""
+        scores = {}
+        for mode in ("com", "cys"):
+            scores[mode] = self._load_score_test_tcr().score_docking_geometry(mode=mode)
+            self.assertIsInstance(scores[mode], float)
+            self.assertEqual(scores[mode], self._score_from_new_geometry(mode))
+
+        # The two modes use different TCR vectors, so the scores must differ.
+        self.assertNotEqual(scores["com"], scores["cys"])
+
+    def test_score_docking_geometry_default_mode_is_com(self):
+        """The default mode is "com", as the docstring states."""
+        self.assertEqual(
+            self._load_score_test_tcr().score_docking_geometry(),
+            self._score_from_new_geometry("com"),
+        )
+
+    def test_score_docking_geometry_rejects_unscorable_modes(self):
+        """An unscorable mode raises, instead of scoring a different mode."""
+        tcr = self._load_score_test_tcr()
+        for mode in ("rudolph", "COM", "comm", ""):
+            with self.assertRaises(ValueError):
+                tcr.score_docking_geometry(mode=mode)
+
+    def test_score_docking_geometry_recalculates_stale_geometry(self):
+        """A geometry held in another mode is recalculated before scoring."""
+        tcr = self._load_score_test_tcr()
+        tcr.calculate_docking_geometry(mode="cys")
+        self.assertEqual(tcr.geometry.mode, "cys")
+
+        score = tcr.score_docking_geometry(mode="com")
+
+        self.assertEqual(tcr.geometry.mode, "com")
+        # The score is the "com" score, not the stale "cys" score. The
+        # tolerance covers the float32 re-superposition shift described above.
+        self.assertAlmostEqual(score, self._score_from_new_geometry("com"), places=4)
+        self.assertNotAlmostEqual(
+            score, self._score_from_new_geometry("cys"), places=4
+        )
+
+    def test_score_docking_geometry_forwards_filter_kwargs(self):
+        """Keyword arguments reach the filter, instead of being discarded."""
+        from stcrpy.tcr_geometry.TCRGeomFiltering import DockingGeometryFilter
+
+        tcr = self._load_score_test_tcr()
+        scanning_angle_only = tcr.score_docking_geometry(
+            mode="com", weights=np.array([1, 0, 0])
+        )
+        expected = DockingGeometryFilter().scanning_angle_pdf.log_probs(
+            tcr.geometry.get_scanning_angle()
+        )
+        self.assertAlmostEqual(scanning_angle_only, float(expected), places=10)
+        self.assertNotAlmostEqual(
+            scanning_angle_only, tcr.score_docking_geometry(mode="com"), places=4
+        )
