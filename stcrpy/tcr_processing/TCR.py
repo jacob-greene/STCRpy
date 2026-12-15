@@ -37,6 +37,10 @@ class TCR(Entity):
     # mass, and can therefore be scored. See score_docking_geometry.
     SCORABLE_GEOMETRY_MODES = ("com", "cys")
 
+    # The mode whose convention the scoring distributions in TCRGeomFiltering
+    # follow. See score_docking_geometry.
+    SCORING_FIT_MODE = "com"
+
     def _add_antigen(self, antigen=None):
         """
         Append associated antigen to TCR antigen field.
@@ -358,6 +362,14 @@ class TCR(Entity):
         it is recalculated in the requested mode, so the score always describes
         the mode the caller asked for.
 
+        The scanning angle is a different observable in each mode, and the
+        fitted distributions follow one convention. Scoring a mode other than
+        SCORING_FIT_MODE therefore carries a systematic offset, and warns.
+        Measured on four class I complexes, 5hyj ED and JI and 2e7l DA and CB,
+        the "com" scanning angles lie within 0.40 standard deviations of the
+        fitted mean of 67.922 degrees, while the "cys" angles lie 1.50 to 2.02
+        standard deviations below it. The sign is the same in all four.
+
         Args:
             mode (str, optional): Mode for calculating the geometry that is scored. Options "com", "cys". Defaults to "com".
             **kwargs: Passed to DockingGeometryFilter.score_docking_geometry, for example weights.
@@ -376,6 +388,15 @@ class TCR(Entity):
                 f"Scorable modes are {list(self.SCORABLE_GEOMETRY_MODES)}. "
                 "The 'rudolph' mode defines neither a pitch angle nor a TCR "
                 "centre of mass, both of which the score requires."
+            )
+
+        if mode != self.SCORING_FIT_MODE:
+            warnings.warn(
+                f"Scoring a {mode!r} docking geometry against distributions "
+                f"fit in the {self.SCORING_FIT_MODE!r} convention. The "
+                "scanning angle is defined differently in each mode, so the "
+                "score carries a systematic offset and is not comparable to a "
+                f"{self.SCORING_FIT_MODE!r} score."
             )
 
         if not hasattr(self, "geometry") or self.geometry.mode != mode:

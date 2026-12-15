@@ -354,3 +354,21 @@ class TestTCRGeometry(unittest.TestCase):
         self.assertNotAlmostEqual(
             scanning_angle_only, tcr.score_docking_geometry(mode="com"), places=4
         )
+
+    def test_score_docking_geometry_warns_outside_the_fit_convention(self):
+        """A mode other than the fit mode warns, and the fit mode does not."""
+        import warnings
+
+        tcr = self._load_score_test_tcr()
+        self.assertEqual(tcr.SCORING_FIT_MODE, "com")
+
+        with self.assertWarns(UserWarning):
+            tcr.score_docking_geometry(mode="cys")
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            tcr.score_docking_geometry(mode="com")
+        convention_warnings = [
+            w for w in caught if "convention" in str(w.message)
+        ]
+        self.assertEqual(convention_warnings, [])
