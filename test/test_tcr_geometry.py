@@ -372,3 +372,39 @@ class TestTCRGeometry(unittest.TestCase):
             w for w in caught if "convention" in str(w.message)
         ]
         self.assertEqual(convention_warnings, [])
+
+    def test_score_docking_geometry_is_idempotent(self):
+        """Scoring twice returns the same number.
+
+        The centre of mass calculation superposes the complex in place, and
+        the coordinates are float32. A rebuild on an already superposed
+        structure shifts the score by about 1e-6. A public scoring call must
+        not expose that shift, so the second call must reuse the geometry it
+        already holds in the requested mode.
+        """
+        tcr = self._load_score_test_tcr()
+        first = tcr.score_docking_geometry(mode="com")
+        self.assertEqual(first, tcr.score_docking_geometry(mode="com"))
+        self.assertEqual(first, tcr.score_docking_geometry(mode="com"))
+
+    def test_score_docking_geometry_reads_the_scorable_modes_constant(self):
+        """The guard reads SCORABLE_GEOMETRY_MODES, not a repeated literal."""
+        from stcrpy.tcr_processing.TCR import TCR
+
+        tcr = self._load_score_test_tcr()
+        original = TCR.SCORABLE_GEOMETRY_MODES
+        try:
+            TCR.SCORABLE_GEOMETRY_MODES = ("com",)
+            with self.assertRaises(ValueError):
+                tcr.score_docking_geometry(mode="cys")
+            TCR.SCORABLE_GEOMETRY_MODES = ("com", "cys", "rudolph")
+            # "rudolph" is now allowed through the guard, so it reaches the
+            # filter and fails there instead. That proves the guard read the
+            # constant; it does not make the mode scorable.
+            with self.assertRaises(TypeError):
+                tcr.score_docking_geometry(mode="rudolph")
+        finally:
+            TCR.SCORABLE_GEOMETRY_MODES = original
+        # The constant is restored, so the normal refusal is back.
+        with self.assertRaises(ValueError):
+            tcr.score_docking_geometry(mode="rudolph")
