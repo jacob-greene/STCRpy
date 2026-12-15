@@ -37,8 +37,11 @@ class TCR(Entity):
     # mass, and can therefore be scored. See score_docking_geometry.
     SCORABLE_GEOMETRY_MODES = ("com", "cys")
 
-    # The mode whose convention the scoring distributions in TCRGeomFiltering
-    # follow. See score_docking_geometry.
+    # The mode this class ASSUMES the scoring distributions in
+    # TCRGeomFiltering were fit in. The repository does not state it. The
+    # assumption rests on two things: the scoring call used this mode before
+    # it took a mode argument, and the measurement in score_docking_geometry's
+    # docstring. It is not confirmed by the authors.
     SCORING_FIT_MODE = "com"
 
     def _add_antigen(self, antigen=None):
@@ -363,8 +366,10 @@ class TCR(Entity):
         the mode the caller asked for.
 
         The scanning angle is a different observable in each mode, and the
-        fitted distributions follow one convention. Scoring a mode other than
-        SCORING_FIT_MODE therefore carries a systematic offset, and warns.
+        fitted distributions follow one convention. Which one is not stated in
+        this repository, so SCORING_FIT_MODE records an assumption, not a
+        documented fact. Scoring a mode other than SCORING_FIT_MODE warns,
+        because on the measurement below it carries a systematic offset.
         Measured on four class I complexes, 5hyj ED and JI and 2e7l DA and CB,
         the "com" scanning angles lie within 0.40 standard deviations of the
         fitted mean of 67.922 degrees, while the "cys" angles lie 1.50 to 2.02
@@ -392,11 +397,13 @@ class TCR(Entity):
 
         if mode != self.SCORING_FIT_MODE:
             warnings.warn(
-                f"Scoring a {mode!r} docking geometry against distributions "
-                f"fit in the {self.SCORING_FIT_MODE!r} convention. The "
-                "scanning angle is defined differently in each mode, so the "
-                "score carries a systematic offset and is not comparable to a "
-                f"{self.SCORING_FIT_MODE!r} score."
+                f"Scoring a {mode!r} docking geometry. The scanning angle is "
+                "a different observable in each mode, and the fitted "
+                f"distributions appear to follow the "
+                f"{self.SCORING_FIT_MODE!r} convention, so this score carries "
+                "a systematic offset and is not comparable to a "
+                f"{self.SCORING_FIT_MODE!r} score. See score_docking_geometry "
+                "for the measurement that assumption rests on."
             )
 
         if not hasattr(self, "geometry") or self.geometry.mode != mode:
